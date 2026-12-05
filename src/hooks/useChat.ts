@@ -13,6 +13,7 @@ import {
   writeBatch,
   updateDoc,
   arrayUnion,
+  setDoc,
 } from "firebase/firestore";
 import { db } from "../firebase";
 
@@ -21,6 +22,27 @@ export function useChat(collectionName: string, nickname?: string) {
   const [loading, setLoading] = useState(true);
   const unsubscribeRef = useRef<(() => void) | null>(null);
   const isClearingRef  = useRef(false);
+
+  const hydrateCodeMessages = async (messages: any[]) => {
+    return Promise.all(messages.map(async (msg) => {
+      if (msg.type !== "code" || msg.codeStorage !== "firestore_chunks" || msg.codeStatus !== "ready") {
+        return msg;
+      }
+
+      try {
+        const chunkSnapshot = await getDocs(collection(db, collectionName, msg.id, "codeChunks"));
+        const chunks = chunkSnapshot.docs
+          .map((chunk) => ({ index: chunk.data().index as number, content: chunk.data().content as string }))
+          .sort((a, b) => a.index - b.index)
+          .map((chunk) => chunk.content)
+          .join("");
+        return { ...msg, text: chunks };
+      } catch (error) {
+        console.error("Error loading code message:", error);
+        return { ...msg, codeStatus: "error" };
+      }
+    }));
+  };
 
   // ── Subscribe ─────────────────────────────────────────────────────────────
   const subscribe = () => {
@@ -54,8 +76,12 @@ export function useChat(collectionName: string, nickname?: string) {
             return !msg.deletedFor.includes(nickname);
           });
 
-        setMsgs([...allMsgs].reverse());
-        setLoading(false);
+        void hydrateCodeMessages([...allMsgs].reverse()).then((hydratedMessages) => {
+          if (!isClearingRef.current) {
+            setMsgs(hydratedMessages);
+            setLoading(false);
+          }
+        });
       },
       (error) => {
         console.error("Chat listener error:", error);
@@ -91,7 +117,8 @@ export function useChat(collectionName: string, nickname?: string) {
     replyTo?: { id: string; text: string; by: string } | null,
     videoUrl?: string,
     fileUrl?: string,
-    mimeType?: string
+    mimeType?: string,
+    language?: string
   ) => {
     try {
       const messageData: any = {
@@ -118,6 +145,16 @@ export function useChat(collectionName: string, nickname?: string) {
         messageData.fileName = fileName;
         messageData.mimeType = mimeType;
         messageData.text     = "";
+      } else if (type === "code") {
+        const codeBytes = new TextEncoder().encode(text).byteLength;
+        const lineCount = text.split("\n").length;
+        const shouldChunk = codeBytes > 700000;
+        messageData.language = language || "auto";
+        messageData.codeLineCount = lineCount;
+        messageData.codeByteLength = codeBytes;
+        messageData.codeStorage = shouldChunk ? "firestore_chunks" : "inline";
+        messageData.codeStatus = shouldChunk ? "uploading" : "ready";
+        messageData.text = shouldChunk ? "" : text;
       } else if (type === "system") {
         messageData.text         = text;
         messageData.by           = "System";
@@ -127,6 +164,35 @@ export function useChat(collectionName: string, nickname?: string) {
       }
 
       const docRef = await addDoc(collection(db, collectionName), messageData);
+
+      if (type === "code" && messageData.codeStorage === "firestore_chunks") {
+        try {
+          const chunkSize = 450000;
+          const chunkCount = Math.ceil(text.length / chunkSize);
+
+          for (let start = 0, index = 0; start < text.length; start += chunkSize, index += 1) {
+            const batch = writeBatch(db);
+            const chunkRef = doc(
+              collection(db, collectionName, docRef.id, "codeChunks"),
+              String(index).padStart(6, "0")
+            );
+            batch.set(chunkRef, {
+              index,
+              content: text.slice(start, start + chunkSize),
+            });
+            await batch.commit();
+          }
+
+          await updateDoc(docRef, {
+            codeChunkCount: chunkCount,
+            codeStatus: "ready",
+          });
+        } catch (error) {
+          await updateDoc(docRef, { codeStatus: "error" });
+          throw error;
+        }
+      }
+
       return docRef.id;
     } catch (error) {
       console.error("Error sending message:", error);
@@ -139,6 +205,14 @@ export function useChat(collectionName: string, nickname?: string) {
   // It permanently deletes the document so NEITHER user sees it anymore
   const deleteMessage = async (messageId: string) => {
     try {
+      const chunksSnapshot = await getDocs(collection(db, collectionName, messageId, "codeChunks"));
+      if (!chunksSnapshot.empty) {
+        for (let i = 0; i < chunksSnapshot.docs.length; i += 500) {
+          const batch = writeBatch(db);
+          chunksSnapshot.docs.slice(i, i + 500).forEach((chunk) => batch.delete(chunk.ref));
+          await batch.commit();
+        }
+      }
       await deleteDoc(doc(db, collectionName, messageId));
     } catch (error) {
       console.error("Error deleting message:", error);
