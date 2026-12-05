@@ -13,7 +13,6 @@ import {
   writeBatch,
   updateDoc,
   arrayUnion,
-  setDoc,
 } from "firebase/firestore";
 import { db } from "../firebase";
 

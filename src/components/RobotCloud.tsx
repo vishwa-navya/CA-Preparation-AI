@@ -10,6 +10,7 @@ import { downloadVideo, downloadFile } from '../lib/supabase';
 import VoiceMessageInline from './VoiceMessageInline';
 import MessageSeenDots from './MessageSeenDots';
 import { getSpacingStyle } from '../lib/messageSpacing';
+import CodeMessage from './CodeMessage';
 
 interface RobotCloudProps {
   messageId: string;
@@ -101,6 +102,8 @@ function RobotCloud({
         ? 'Voice message'
         : type === 'file'
         ? fileName || 'File'
+        : type === 'code'
+        ? 'Code'
         : text;
     if (onReply) onReply(messageId, replyText);
   };
@@ -242,6 +245,7 @@ function RobotCloud({
     if (type === 'image' || type === 'video') return 200;
     if (type === 'file') return 220;
     if (type === 'voice') return 200;
+    if (type === 'code') return 340;
     // AI messages with rendered Markdown need more room for headings/lists
     if (renderedText) return 300;
     const avgCharWidth = 7;
@@ -264,7 +268,7 @@ function RobotCloud({
     const padding = 24;
     const minWidthForTimestamp = timestampWidth + padding + 8;
     const optimalWidth = Math.max(textWidth + padding, replyWidth + padding, minWidthForTimestamp);
-    const maxWidth = renderedText ? 380 : 300;
+    const maxWidth = renderedText || type === 'code' ? 380 : 300;
     return Math.min(Math.max(optimalWidth, 120), maxWidth);
   };
 
@@ -332,7 +336,11 @@ function RobotCloud({
               minWidth: '120px'
             }}
           >
-            {type === 'image' && imageUrl ? (
+            {type === 'code' ? (
+              <div className="pb-2">
+                <CodeMessage code={text} language={msg?.language} status={msg?.codeStatus} />
+              </div>
+            ) : type === 'image' && imageUrl ? (
               <div className="pb-2">
                 <img
                   src={imageUrl}
@@ -536,6 +544,8 @@ function RobotCloud({
             ? 'Video'
             : type === 'file'
             ? fileName || 'File'
+            : type === 'code'
+            ? 'Code'
             : '')
         }
         messageType={type as 'text' | 'image' | 'video' | 'file'}

@@ -8,6 +8,7 @@ import SystemMessage from './SystemMessage';
 import { downloadVideo, downloadFile } from '../lib/supabase';
 import VoiceMessageInline from './VoiceMessageInline';
 import { getSpacingStyle } from '../lib/messageSpacing'; // NEW IMPORT
+import CodeMessage from './CodeMessage';
 
 interface RobotCloudChat3Props {
   messageId: string;
@@ -69,7 +70,7 @@ function RobotCloudChat3({
   const [isStarring, setIsStarring] = useState(false);
 
   const handleReply = () => {
-    const replyText = type === 'image' ? 'Image' : type === 'video' ? 'Video' : type === 'voice' ? 'Voice message' : type === 'file' ? fileName || 'File' : text;
+    const replyText = type === 'image' ? 'Image' : type === 'video' ? 'Video' : type === 'voice' ? 'Voice message' : type === 'file' ? fileName || 'File' : type === 'code' ? 'Code' : text;
     if (onReply) onReply(messageId, replyText);
   };
 
@@ -142,6 +143,7 @@ function RobotCloudChat3({
     if (type === 'image' || type === 'video') return 200;
     if (type === 'file') return 220;
     if (type === 'voice') return 200;
+    if (type === 'code') return 340;
     const avgCharWidth = 7;
     const lines = text.split('\n');
     const maxLineLength = Math.max(...lines.map(l => l.length));
@@ -162,7 +164,7 @@ function RobotCloudChat3({
     const padding = 24;
     const minWidthForTimestamp = timestampWidth + padding + 8;
     const optimalWidth = Math.max(textWidth + padding, replyWidth + padding, minWidthForTimestamp);
-    return Math.min(Math.max(optimalWidth, 120), 300);
+    return Math.min(Math.max(optimalWidth, 120), type === 'code' ? 360 : 300);
   };
 
   const profileImage = !isOwn ? (currentUserNickname === 'Vishwa' ? 'https://i.postimg.cc/SRGbptyj/Whats-App-Image-2025-08-15-at-22-32-21-9e7fdfe7.jpg' : 'https://i.postimg.cc/wTrF15j3/Whats-App-Image-2025-08-14-at-22-29-55-ed72594e.jpg') : null;
@@ -199,7 +201,11 @@ function RobotCloudChat3({
           )}
 
           <div className={`message-bubble ${getBubbleRadius()} px-3 py-2 shadow-md ${isOwn ? 'border-none' : 'border'} relative group ${bgColor} ${textColor} inline-block overflow-hidden`} style={{ fontSize: '0.85rem', lineHeight: '1.2rem', width: `${dynamicWidth}px`, minWidth: '120px' }}>
-            {type === 'image' && imageUrl ? (
+            {type === 'code' ? (
+              <div className="pb-2">
+                <CodeMessage code={text} language={msg?.language} status={msg?.codeStatus} />
+              </div>
+            ) : type === 'image' && imageUrl ? (
               <div className="pb-2">
                 <img src={imageUrl} alt={fileName || 'Shared image'} className="max-w-full h-auto rounded-xl cursor-pointer hover:opacity-90 transition-opacity" onClick={handleImageClick} style={{ maxHeight: '300px', objectFit: 'cover' }} />
               </div>
@@ -358,7 +364,7 @@ function RobotCloudChat3({
         onClose={() => setShowDeleteModal(false)}
         onConfirm={handleConfirmDelete}
         username={currentUserNickname || 'User'}
-        messageContent={text || (type === 'image' ? 'Image' : type === 'video' ? 'Video' : type === 'file' ? fileName || 'File' : '')}
+        messageContent={text || (type === 'image' ? 'Image' : type === 'video' ? 'Video' : type === 'file' ? fileName || 'File' : type === 'code' ? 'Code' : '')}
         messageType={type as 'text' | 'image' | 'video' | 'file'}
       />
     </div>

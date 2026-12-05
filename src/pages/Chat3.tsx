@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { BookOpen, Send, LogOut, Plus, X, Sparkles, Camera, Smile, Heart, AlertCircle, Clock3 } from 'lucide-react';
+import { BookOpen, Send, LogOut, Plus, X, Sparkles, Camera, Smile, Heart, AlertCircle, Clock3, Code2 } from 'lucide-react';
 import InstagramPlusButton from '../components/InstagramPlusButton';
 import { useChat } from '../hooks/useChat';
 import { useOptimizedTyping, useTypingListener } from '../hooks/useOptimizedTyping';
@@ -37,6 +37,7 @@ import VoiceMessageInline from '../components/VoiceMessageInline';
 import { useAmmeSafetyLogout } from '../hooks/useAmmeSafetyLogout';
 import SchedulePhotoModal from '../components/SchedulePhotoModal';
 import { schedulePhotoMessage } from '../lib/scheduledPhotos';
+import CodePasteEditor, { CodePasteEditorHandle } from '../components/CodePasteEditor';
 
 const BACKEND_URL = "https://notification-1-7zzu.onrender.com";
 
@@ -51,6 +52,8 @@ function Chat3({ nickname, onLogout, onSwitchToAIChat, onOpenMemory }: Chat3Prop
   useEmergencyExit(nickname);
 
   const [message, setMessage] = useState('');
+  const [isCodeMode, setIsCodeMode] = useState(false);
+  const [codeHasContent, setCodeHasContent] = useState(false);
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [selectedVideo, setSelectedVideo] = useState<File | null>(null);
@@ -73,6 +76,8 @@ function Chat3({ nickname, onLogout, onSwitchToAIChat, onOpenMemory }: Chat3Prop
   const imagePreviewUrlRef = useRef<string | null>(null);
   const videoPreviewUrlRef = useRef<string | null>(null);
   const uploadAbortController = useRef<AbortController | null>(null);
+  const codeDraftRef = useRef('');
+  const codeEditorRef = useRef<CodePasteEditorHandle>(null);
 
   const {
     isRecording,
@@ -387,8 +392,33 @@ function Chat3({ nickname, onLogout, onSwitchToAIChat, onOpenMemory }: Chat3Prop
     return text.match(emojiRegex) || [];
   };
 
+  const handleCodeValueChange = (value: string) => {
+    codeDraftRef.current = value;
+    setCodeHasContent(Boolean(value.trim()));
+  };
+
+  const handleSendCodeMessage = async () => {
+    const code = codeEditorRef.current?.getValue() ?? codeDraftRef.current;
+    if (!code.trim() || isUploading) return;
+
+    try {
+      await send(code, 'code', undefined, undefined, undefined, replyTo, undefined, undefined, undefined, codeEditorRef.current?.getLanguage() ?? 'auto');
+      await sendMessageNotification(`${nickname} sent a code message`);
+      codeDraftRef.current = '';
+      setCodeHasContent(false);
+      setIsCodeMode(false);
+      setReplyTo(null);
+    } catch (error) {
+      console.error('Failed to send code message:', error);
+    }
+  };
+
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isCodeMode) {
+      await handleSendCodeMessage();
+      return;
+    }
     if (selectedImage) {
       await handleSendImage();
     } else if (selectedVideo) {
@@ -1146,15 +1176,26 @@ function Chat3({ nickname, onLogout, onSwitchToAIChat, onOpenMemory }: Chat3Prop
             )}
 
             <div className="flex-1">
-              <EmojiMiniBar
-                userId={nickname}
-                currentText={message}
-                onEmojiInsert={handleEmojiInsert}
-                className="pl-0"
-              />
+              {isCodeMode ? (
+                <CodePasteEditor
+                  ref={codeEditorRef}
+                  initialValue={codeDraftRef.current}
+                  initialLanguage="auto"
+                  onValueChange={handleCodeValueChange}
+                  onClose={() => setIsCodeMode(false)}
+                  onRequestSend={() => { void handleSendCodeMessage(); }}
+                />
+              ) : (
+                <>
+                  <EmojiMiniBar
+                    userId={nickname}
+                    currentText={message}
+                    onEmojiInsert={handleEmojiInsert}
+                    className="pl-0"
+                  />
 
-              <button
-                onClick={toggleCamera}
+                  <button
+                    onClick={toggleCamera}
                 className={`fixed bottom-20 right-6 p-3 mb-2 rounded-full shadow-lg transition-all z-40 ${
                   isCameraOn
                     ? 'bg-red-500 text-white hover:bg-red-600'
@@ -1163,14 +1204,14 @@ function Chat3({ nickname, onLogout, onSwitchToAIChat, onOpenMemory }: Chat3Prop
                 title={isCameraOn ? "Turn off camera" : "Turn on camera"}
               >
                 <Camera className="w-6 h-6" />
-              </button>
+                  </button>
 
-              <div className="relative">
-                <textarea
+                  <div className="relative">
+                    <textarea
                   value={message}
                   onChange={handleInputChange}
                   placeholder={getPlaceholderText()}
-                  className={`w-full px-4 py-3 rounded-2xl focus:ring-2 focus:ring-blue-100 outline-none resize-none transition-all bg-white shadow-sm text-black placeholder-black overflow-y-auto ${micVisible ? 'pr-12' : ''}`}
+                  className="w-full px-4 py-3 pr-24 rounded-2xl focus:ring-2 focus:ring-blue-100 outline-none resize-none transition-all bg-white shadow-sm text-black placeholder-black overflow-y-auto"
                   rows={1}
                   style={{
                     minHeight: '48px',
@@ -1204,23 +1245,34 @@ function Chat3({ nickname, onLogout, onSwitchToAIChat, onOpenMemory }: Chat3Prop
                       stopTyping();
                     }
                   }}
-                />
+                    />
 
-                <div className="absolute bottom-2 right-2 z-10">
-                  <VoiceRecordButton
-                    isRecording={isRecording}
-                    recordingTime={recordingTime}
-                    onStartRecording={startRecording}
-                    onStopRecording={stopRecording}
-                    isVisible={micVisible}
-                  />
-                </div>
-              </div>
+                    <div className="absolute bottom-2 right-2 z-10 flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setIsCodeMode(true)}
+                        className="rounded-full p-2 text-slate-700 transition hover:bg-slate-100"
+                        title="Open code paste mode"
+                        aria-label="Open code paste mode"
+                      >
+                        <Code2 className="h-5 w-5" />
+                      </button>
+                      <VoiceRecordButton
+                        isRecording={isRecording}
+                        recordingTime={recordingTime}
+                        onStartRecording={startRecording}
+                        onStopRecording={stopRecording}
+                        isVisible={micVisible}
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
 
             <button
               type="submit"
-              disabled={!message.trim() && !selectedImage && !selectedVideo && !selectedFile}
+              disabled={isCodeMode ? !codeHasContent : !message.trim() && !selectedImage && !selectedVideo && !selectedFile}
               className="bg-gradient-to-r from-blue-500 to-blue-600 text-white p-3 rounded-full hover:from-blue-600 hover:to-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transform hover:scale-105 transition-all duration-200 shadow-lg hover:shadow-xl z-10"
             >
               <Send className="w-5 h-5" />
